@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>計算アプリ（リアルタイム）</title>
+<style>
+  :root {
+    --bg: #f7f8fa;
+    --card: #ffffff;
+    --text: #111827;
+    --muted: #6b7280;
+    --primary: #007aff;
+    --primary-pressed: #0560c6;
+    --shadow: 0 8px 24px rgba(0,0,0,0.08);
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', sans-serif;
+    display: grid; place-items: start center; padding: 20px; gap: 16px; min-height: 100svh;
+  }
+  header { width: 100%; max-width: 440px; }
+  h1 { font-size: 1.25rem; margin: 0 0 6px; letter-spacing: .01em; }
+  .sub { color: var(--muted); font-size: .9rem; }
+
+  .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .tab { appearance: none; border: none; padding: 12px 14px; border-radius: 12px; background: #e5e7eb; color: #111827; font-size: 1rem; font-weight: 600; box-shadow: var(--shadow); }
+  .tab.active { background: var(--primary); color: white; }
+
+  .card { width: 100%; max-width: 440px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  .row { display: grid; gap: 10px; }
+
+  .label { font-size: .95rem; color: var(--muted); margin-bottom: 6px; }
+  input[type="text"] { width: 100%; font-size: 1.3rem; padding: 12px 14px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; outline: none; }
+  input[type="text"]:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(0,122,255,.12); }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .stat { background: #f3f4f6; border-radius: 12px; padding: 12px; text-align: center; }
+  .stat .v { font-size: 1.35rem; font-weight: 800; }
+  .stat .k { font-size: .85rem; color: var(--muted); margin-top: 4px; }
+
+  .history { margin-top: 12px; color: var(--muted); word-break: break-all; font-feature-settings: "tnum" 1; }
+  .result { margin-top: 12px; font-size: 1.35rem; font-weight: 800; text-align: center; }
+  .hint { margin-top: 6px; color: var(--muted); font-size: .85rem; text-align: center; }
+
+  .actions { display: flex; gap: 10px; margin-top: 12px; }
+  .btn { flex: 1; appearance: none; border: none; border-radius: 12px; padding: 12px; font-size: 1rem; font-weight: 700; background: #e5e7eb; }
+  .btn.primary { background: var(--primary); color: white; }
+  .btn.primary:active { background: var(--primary-pressed); }
+
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>計算アプリ</h1>
+    <div class="sub">iPhone Safari に最適化。2つの機能をワンタップ切替。</div>
+    <div class="mode-switch">
+      <button id="sumModeBtn" class="tab active" type="button">足し算</button>
+      <button id="timeModeBtn" class="tab" type="button">時間計算</button>
+    </div>
+  </header>
+
+  <!-- 足し算モード -->
+  <section id="sumMode" class="card">
+    <div class="label">0〜9の数字を<strong>1桁ずつ</strong>入力（貼り付けや連続入力もOK）</div>
+    <div class="row">
+      <input id="sumInput" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="例: 1 → 1 → 2 → 2 → 3" autocapitalize="off" autocomplete="one-time-code" autocorrect="off" enterkeyhint="done" />
+    </div>
+    <div class="stats">
+      <div class="stat"><div id="sumValue" class="v">0</div><div class="k">合計</div></div>
+      <div class="stat"><div id="sumCount" class="v">0</div><div class="k">入力回数</div></div>
+    </div>
+    <div id="sumHistory" class="history">履歴: （まだ入力がありません）</div>
+    <div class="actions">
+      <button id="sumClear" class="btn" type="button">クリア</button>
+    </div>
+    <div class="hint">例: <code>11223</code> → 合計 <strong>9</strong>・回数 <strong>5</strong>・履歴 <strong>11223</strong></div>
+  </section>
+
+  <!-- 時間計算モード -->
+  <section id="timeMode" class="card hidden">
+    <div class="label">開始と終了を4桁ずつ <strong>合計8桁</strong>で入力（24時間表記）</div>
+    <div class="row">
+      <input id="timeInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="例: 17301740 / 18002100 / 12301305" autocapitalize="off" autocorrect="off" />
+    </div>
+    <div id="timeResult" class="result">結果: －－－－</div>
+    <div class="hint">8桁揃うと自動計算。跨日（例: 23000500）もOK。</div>
+    <div class="actions">
+      <button id="timeClear" class="btn" type="button">クリア</button>
+      <button id="swapBtn" class="btn primary" type="button" aria-label="開始と終了を入れ替え">入れ替え</button>
+    </div>
+  </section>
+
+<script>
+  // ===== 足し算モード =====
+  let sum = 0;
+  let count = 0;
+  let historyList = [];
+
+  const sumInput = document.getElementById('sumInput');
+  const sumValue = document.getElementById('sumValue');
+  const sumCount = document.getElementById('sumCount');
+  const sumHistory = document.getElementById('sumHistory');
+  const sumClear = document.getElementById('sumClear');
+
+  function updateSumUI() {
+    sumValue.textContent = String(sum);
+    sumCount.textContent = String(count);
+    sumHistory.textContent = '履歴: ' + (historyList.length ? historyList.join('') : '（まだ入力がありません）');
+  }
+
+  function processDigits(str) {
+    if (!str) return;
+    const digits = str.replace(/\D/g, '').split('');
+    if (digits.length === 0) return;
+    for (const d of digits) {
+      const n = d.charCodeAt(0) - 48; // 0-9
+      sum += n;
+      count += 1;
+      historyList.push(d);
+    }
+    updateSumUI();
+  }
+
+  // 入力のたびに即時処理（連打・貼り付けにも対応）
+  sumInput.addEventListener('input', (e) => {
+    const v = e.target.value;
+    if (!v) return;
+    processDigits(v);
+    e.target.value = ''; // 次の1桁に備えてクリア（フォーカスは維持される）
+  });
+
+  // 明示的なクリア
+  sumClear.addEventListener('click', () => {
+    sum = 0; count = 0; historyList = []; updateSumUI(); sumInput.focus();
+  });
+
+  // ===== 時間計算モード =====
+  const timeInput = document.getElementById('timeInput');
+  const timeResult = document.getElementById('timeResult');
+  const timeClear = document.getElementById('timeClear');
+  const swapBtn = document.getElementById('swapBtn');
+
+  function fmt2(n){ return String(n).padStart(2,'0'); }
+
+  function calcTimeDiffFrom(value8){
+    const sH = parseInt(value8.slice(0,2),10);
+    const sM = parseInt(value8.slice(2,4),10);
+    const eH = parseInt(value8.slice(4,6),10);
+    const eM = parseInt(value8.slice(6,8),10);
+    const start = sH * 60 + sM;
+    const end   = eH * 60 + eM;
+    let diff = end - start;
+    if (diff < 0) diff += 24 * 60; // 跨日対応
+    const h = Math.floor(diff / 60);
+    const m = diff % 60;
+    return {compact: `${fmt2(h)}${fmt2(m)}`, h, m};
+  }
+
+  function renderTime() {
+    const v = timeInput.value;
+    if (v.length === 8) {
+      const out = calcTimeDiffFrom(v);
+      timeResult.textContent = `結果: ${out.compact}（${out.h}時間${out.m}分）`;
+    } else {
+      timeResult.textContent = '結果: －－－－';
+    }
+  }
+
+  // 数字のみ・最大8桁・8桁で自動計算
+  timeInput.addEventListener('input', (e) => {
+    let v = e.target.value.replace(/\D/g,'');
+    if (v.length > 8) v = v.slice(0,8);
+    e.target.value = v;
+    renderTime();
+  });
+
+  timeClear.addEventListener('click', () => { timeInput.value = ''; renderTime(); timeInput.focus(); });
+
+  // 開始・終了入れ替え（8桁のときのみ）
+  swapBtn.addEventListener('click', () => {
+    const v = timeInput.value;
+    if (v.length !== 8) return;
+    timeInput.value = v.slice(4) + v.slice(0,4);
+    renderTime();
+  });
+
+  // ===== モード切替 =====
+  const sumModeBtn = document.getElementById('sumModeBtn');
+  const timeModeBtn = document.getElementById('timeModeBtn');
+  const sumModeSec = document.getElementById('sumMode');
+  const timeModeSec = document.getElementById('timeMode');
+
+  function activateSum(){
+    sumModeBtn.classList.add('active');
+    timeModeBtn.classList.remove('active');
+    sumModeSec.classList.remove('hidden');
+    timeModeSec.classList.add('hidden');
+    setTimeout(() => sumInput.focus(), 0);
+  }
+  function activateTime(){
+    timeModeBtn.classList.add('active');
+    sumModeBtn.classList.remove('active');
+    timeModeSec.classList.remove('hidden');
+    sumModeSec.classList.add('hidden');
+    setTimeout(() => timeInput.focus(), 0);
+  }
+  sumModeBtn.addEventListener('click', activateSum);
+  timeModeBtn.addEventListener('click', activateTime);
+
+  // 初期表示
+  updateSumUI();
+</script>
+</body>
+</html>
